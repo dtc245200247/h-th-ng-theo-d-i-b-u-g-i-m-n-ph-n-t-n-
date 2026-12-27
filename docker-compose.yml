@@ -1,0 +1,127 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: shipment-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-tracking_db}"
+      POSTGRES_USER: "${POSTGRES_USER:-postgres}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-postgres}"
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - shipment-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-tracking_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: shipment-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: "${RABBITMQ_USER:-guest}"
+      RABBITMQ_DEFAULT_PASS: "${RABBITMQ_PASS:-guest}"
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MGMT_PORT:-15672}:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - shipment-net
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  tracking-api:
+    build:
+      context: .
+      dockerfile: src/Tracking.Api/Dockerfile
+    container_name: shipment-tracking-api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-tracking_db};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}"
+      RabbitMq__HostName: "rabbitmq"
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: "${RABBITMQ_USER:-guest}"
+      RabbitMq__Password: "${RABBITMQ_PASS:-guest}"
+      RabbitMq__ExchangeName: "${RABBITMQ_EXCHANGE:-shipment.events}"
+    ports:
+      - "${TRACKING_API_PORT:-5001}:8080"
+    networks:
+      - shipment-net
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: src/Notification.Service/Dockerfile
+    container_name: shipment-notification-service
+    restart: unless-stopped
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
+      RabbitMq__HostName: "rabbitmq"
+      RabbitMq__Port: "5672"
+      RabbitMq__UserName: "${RABBITMQ_USER:-guest}"
+      RabbitMq__Password: "${RABBITMQ_PASS:-guest}"
+      RabbitMq__ExchangeName: "${RABBITMQ_EXCHANGE:-shipment.events}"
+      RabbitMq__QueueName: "${RABBITMQ_QUEUE:-notification.shipment.events}"
+      RabbitMq__RoutingKey: "${RABBITMQ_ROUTING_KEY:-shipment.*}"
+    ports:
+      - "${NOTIFICATION_SERVICE_PORT:-5002}:8080"
+    networks:
+      - shipment-net
+
+  operator-client:
+    build:
+      context: .
+      dockerfile: src/Operator.Client/Dockerfile
+    profiles: ["clients"]
+    stdin_open: true
+    tty: true
+    depends_on:
+      - tracking-api
+    environment:
+      TRACKING_API_URL: "http://tracking-api:8080"
+    networks:
+      - shipment-net
+
+  customer-client:
+    build:
+      context: .
+      dockerfile: src/Customer.Client/Dockerfile
+    profiles: ["clients"]
+    stdin_open: true
+    tty: true
+    depends_on:
+      - tracking-api
+      - notification-service
+    environment:
+      TRACKING_API_URL: "http://tracking-api:8080"
+      NOTIFICATION_HUB_URL: "http://notification-service:8080/hubs/tracking"
+    networks:
+      - shipment-net
+
+networks:
+  shipment-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
