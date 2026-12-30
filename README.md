@@ -1,5 +1,11 @@
 # Đề tài 08 – Hệ thống theo dõi bưu gửi (Shipment Tracking System)
+## Thông tin sinh viên
 
+- **Họ và tên:** Tạ Văn Ánh
+- **Mã sinh viên:** DTC245200247
+- **Lớp:** CNTT K23A
+- **Học phần:** Phát triển ứng dụng phân tán
+- **Trường:** Đại học Công nghệ thông tin và Truyền thông - Đại học Thái Nguyên
 Hệ thống phân tán quản lý và theo dõi hành trình bưu gửi qua nhiều điểm xử lý, xây dựng trên nền tảng **.NET 10 (C#)** theo mô hình hướng sự kiện (Event-Driven Architecture) kết hợp **ASP.NET Core Minimal API**, **PostgreSQL**, **RabbitMQ** và **SignalR**.
 
 Mỗi khi bưu gửi được tạo mới hoặc cập nhật trạng thái/vị trí, hệ thống lưu lịch sử hành trình vào PostgreSQL, phát sự kiện qua RabbitMQ và gửi thông báo thời gian thực (real-time) đến khách hàng đang theo dõi qua SignalR.
